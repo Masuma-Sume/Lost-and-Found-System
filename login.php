@@ -1,270 +1,232 @@
 <?php
-require_once 'config.php';
-session_start();
-
-// Redirect to home if already logged in
-if (isset($_SESSION['user_id'])) {
-    header("Location: home.php");
-    exit();
-}
-
-// Generate CSRF token if not exists
-if (empty($_SESSION['csrf_token'])) {
-    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
-}
-
-$login_error = "";
-
-if ($_SERVER["REQUEST_METHOD"] == "POST") {
-    // Verify CSRF token
-    if (!isset($_POST['csrf_token']) || !hash_equals($_SESSION['csrf_token'], $_POST['csrf_token'])) {
-        $login_error = "Invalid request!";
-    } else {
-        $email = filter_var(trim($_POST['email']), FILTER_SANITIZE_EMAIL);
-        $password = $_POST['password'];
-
-        // Validate BRAC email format
-        if (!preg_match("/^[a-z]+@bracu\.ac\.bd$/", $email)) {
-            $login_error = "Please use a valid BRAC University email";
-        } else {
-            try {
-                // Check if email exists
-                $sql = "SELECT User_ID, Email, Password, Name, 
-                               Contact_No, Login_Attempts, Last_Login_Attempt,
-                               Account_Status
-                        FROM user
-                        WHERE Email = ?";
-                
-                $stmt = executeQuery($conn, $sql, [$email], 's');
-                $result = $stmt->get_result();
-
-                if ($result->num_rows == 1) {
-                    $user = $result->fetch_assoc();
-                    
-                    // Check if account is active
-                    if ($user['Account_Status'] !== 'active') {
-                        $login_error = "Your account is not active. Please contact support.";
-                    }
-                    // Check for too many login attempts
-                    else if ($user['Login_Attempts'] >= 5 && 
-                        strtotime($user['Last_Login_Attempt']) > strtotime('-15 minutes')) {
-                        $login_error = "Too many login attempts. Please try again in 15 minutes.";
-                    } else {
-                        // Verify password
-                        if (password_verify($password, $user['Password'])) {
-                            // Reset login attempts on successful login
-                            $reset_attempts = "UPDATE user SET Login_Attempts = 0, Last_Login = NOW() WHERE User_ID = ?";
-                            executeQuery($conn, $reset_attempts, [$user['User_ID']], 's');
-                            
-                            // Regenerate session ID for security
-                            session_regenerate_id(true);
-                            
-                            // Set session variables
-                            $_SESSION['user_id'] = $user['User_ID'];
-                            $_SESSION['email'] = $user['Email'];
-                            $_SESSION['name'] = $user['Name'];
-                            $_SESSION['contact_no'] = $user['Contact_No'];
-                            $_SESSION['role'] = $user['Role'] ?? 'user';
-                            $_SESSION['last_activity'] = time();
-                            
-                            // Log successful login
-                            error_log("Successful login for user: " . $user['Email']);
-                            
-                            // Redirect based on role
-                            if (($_SESSION['role'] ?? 'user') === 'admin') {
-                                header("Location: admin_home.php");
-                            } else {
-                                header("Location: home.php");
-                            }
-                            exit();
-                        } else {
-                            // Increment login attempts
-                            $attempts = $user['Login_Attempts'] + 1;
-                            $update_attempts = "UPDATE user SET Login_Attempts = ?, Last_Login_Attempt = NOW() WHERE User_ID = ?";
-                            executeQuery($conn, $update_attempts, [$attempts, $user['User_ID']], 'is');
-                            
-                            // Log failed attempt
-                            error_log("Failed login attempt for user: " . $user['Email']);
-                            
-                            $login_error = "Invalid password!";
-                        }
-                    }
-                } else {
-                    $login_error = "Email not found!";
-                }
-            } catch (Exception $e) {
-                error_log("Login error: " . $e->getMessage());
-                $login_error = "An error occurred. Please try again later.";
-            }
-        }
-    }
-}
+$title = 'Login - BRAC University Lost & Found';
+ob_start();
 ?>
 
-<!DOCTYPE html>
-<html>
-<head>
-    <title>BRAC UNIVERSITY - Lost & Found Login</title>
-    <style>
-        body {
-            font-family: "Times New Roman", Times, serif;
-            margin: 0;
-            padding: 0;
-            background-color: #f5f5f5;
-            display: flex;
-            min-height: 100vh;
-        }
-
-        .image-section {
-            flex: 1;
-            background: linear-gradient(135deg, #e0f7fa, #b2ebf2);
-        }
-
-        .login-section {
-            width: 400px;
-            padding: 40px;
-            display: flex;
+<style>
+    .login-container {
+        display: flex;
+        min-height: 100vh;
+        font-family: "Times New Roman", Times, serif;
+    }
+    
+    .image-section {
+        flex: 1;
+        background: linear-gradient(135deg, #e0f7fa, #b2ebf2);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        position: relative;
+        overflow: hidden;
+    }
+    
+    .image-section::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><pattern id="grain" width="100" height="100" patternUnits="userSpaceOnUse"><circle cx="25" cy="25" r="1" fill="%23ffffff" opacity="0.1"/><circle cx="75" cy="75" r="1" fill="%23ffffff" opacity="0.1"/><circle cx="50" cy="10" r="0.5" fill="%23ffffff" opacity="0.05"/><circle cx="10" cy="50" r="0.5" fill="%23ffffff" opacity="0.05"/><circle cx="90" cy="30" r="0.5" fill="%23ffffff" opacity="0.05"/></pattern></defs><rect width="100" height="100" fill="url(%23grain)"/></svg>');
+    }
+    
+    .image-content {
+        text-align: center;
+        color: #0066cc;
+        z-index: 1;
+        position: relative;
+    }
+    
+    .image-content h1 {
+        font-size: 3rem;
+        margin-bottom: 1rem;
+        font-weight: bold;
+    }
+    
+    .image-content h2 {
+        font-size: 1.5rem;
+        margin-bottom: 2rem;
+        color: #333;
+    }
+    
+    .image-content .icon {
+        font-size: 4rem;
+        margin-bottom: 1rem;
+        color: #009688;
+    }
+    
+    .login-section {
+        width: 400px;
+        padding: 40px;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        background-color: white;
+    }
+    
+    .login-box {
+        background-color: #e6f2ff;
+        padding: 30px;
+        border-radius: 8px;
+    }
+    
+    .login-box h3 {
+        color: #0066cc;
+        margin-top: 0;
+        text-align: center;
+        margin-bottom: 20px;
+    }
+    
+    .input-group {
+        margin-bottom: 20px;
+    }
+    
+    .input-group label {
+        display: block;
+        margin-bottom: 5px;
+        font-weight: bold;
+        color: #333;
+    }
+    
+    .input-group input {
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #ccc;
+        border-radius: 4px;
+        box-sizing: border-box;
+        font-size: 16px;
+    }
+    
+    .role-selection {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        margin-bottom: 20px;
+    }
+    
+    .role-selection label {
+        font-weight: normal;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0;
+    }
+    
+    .btn-login {
+        width: 100%;
+        padding: 12px;
+        background-color: #0066cc;
+        color: white;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 16px;
+        font-weight: bold;
+    }
+    
+    .btn-login:hover {
+        background-color: #0052a3;
+    }
+    
+    .links {
+        margin-top: 20px;
+        text-align: center;
+    }
+    
+    .links a {
+        color: #0066cc;
+        text-decoration: none;
+        margin: 0 10px;
+    }
+    
+    .links a:hover {
+        text-decoration: underline;
+    }
+    
+    .error {
+        color: red;
+        margin-bottom: 15px;
+        text-align: center;
+        background-color: #ffebee;
+        padding: 10px;
+        border-radius: 4px;
+        border: 1px solid #ffcdd2;
+    }
+    
+    @media (max-width: 768px) {
+        .login-container {
             flex-direction: column;
-            justify-content: center;
-            background-color: white;
         }
-
-        .header {
-            text-align: center;
-            margin-bottom: 30px;
+        .image-section {
+            display: none;
         }
-
-        h1 {
-            color: #0066cc;
-            margin-bottom: 5px;
-        }
-
-        h2 {
-            color: #333;
-            margin-top: 0;
-            margin-bottom: 30px;
-        }
-
-        .login-box {
-            background-color: #e6f2ff;
-            padding: 30px;
-            border-radius: 8px;
-        }
-
-        h3 {
-            color: #0066cc;
-            margin-top: 0;
-            text-align: center;
-        }
-
-        .input-group {
-            margin-bottom: 20px;
-        }
-
-        label {
-            display: block;
-            margin-bottom: 5px;
-            font-weight: bold;
-        }
-
-        input {
+        .login-section {
             width: 100%;
-            padding: 10px;
-            border: 1px solid #ccc;
-            border-radius: 4px;
             box-sizing: border-box;
         }
+    }
+</style>
 
-        button {
-            width: 100%;
-            padding: 12px;
-            background-color: #0066cc;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 16px;
-        }
-
-        button:hover {
-            background-color: #0052a3;
-        }
-
-        .links {
-            margin-top: 20px;
-            text-align: center;
-        }
-
-        .links a {
-            color: #0066cc;
-            text-decoration: none;
-        }
-
-        .links a:hover {
-            text-decoration: underline;
-        }
-
-        .error {
-            color: red;
-            margin-bottom: 15px;
-            text-align: center;
-        }
-
-        @media (max-width: 768px) {
-            body {
-                flex-direction: column;
-            }
-            .image-section {
-                display: none;
-            }
-            .login-section {
-                width: 100%;
-                box-sizing: border-box;
-            }
-        }
-    </style>
-</head>
-<body>
-    <div class="image-section"></div>
-    <div class="login-section">
-        <div class="header">
+<div class="login-container">
+    <div class="image-section">
+        <div class="image-content">
+            <div class="icon">🎓</div>
             <h1>BRAC UNIVERSITY</h1>
             <h2>Lost & Found System</h2>
+            <p style="font-size: 1.1rem; color: #666; max-width: 300px; margin: 0 auto;">
+                Find your lost items or help others find theirs. Making campus life easier, one found item at a time!
+            </p>
         </div>
+    </div>
+    
+    <div class="login-section">
         <div class="login-box">
             <h3>Login</h3>
-            <?php if (!empty($login_error)): ?>
-                <div class="error"><?php echo htmlspecialchars($login_error); ?></div>
+            <?php if (!empty($error)): ?>
+                <div class="error"><?php echo htmlspecialchars($error); ?></div>
             <?php endif; ?>
-            <form method="post" action="<?php echo htmlspecialchars($_SERVER["PHP_SELF"]); ?>">
-                <input type="hidden" name="csrf_token" value="<?php echo $_SESSION['csrf_token']; ?>">
+            
+            <form method="POST" action="/login">
+                <input type="hidden" name="csrf_token" value="<?php echo $csrf_token; ?>">
+                
                 <div class="input-group">
                     <label for="email">Email</label>
-                    <input type="email" id="email" name="email" required placeholder="username@bracu.ac.bd">
+                    <input type="email" id="email" name="email" required 
+                           placeholder="username@bracu.ac.bd"
+                           value="<?php echo htmlspecialchars($_POST['email'] ?? ''); ?>">
                 </div>
-                <div class="input-group" style="display:flex; gap:12px; align-items:center;">
-                    <label style="margin:0;">Login as</label>
-                    <label style="font-weight:normal; display:flex; align-items:center; gap:6px;">
+                
+                <div class="role-selection">
+                    <label>Login as</label>
+                    <label>
                         <input type="radio" name="role_hint" value="user" checked>
                         User
                     </label>
-                    <label style="font-weight:normal; display:flex; align-items:center; gap:6px;">
+                    <label>
                         <input type="radio" name="role_hint" value="admin">
                         Admin
                     </label>
                 </div>
+                
                 <div class="input-group">
                     <label for="password">Password</label>
                     <input type="password" id="password" name="password" required>
                 </div>
-                <button type="submit">Login</button>
+                
+                <button type="submit" class="btn-login">Login</button>
             </form>
+            
             <div class="links">
-                <a href="register.php">Register</a>
-                <span style="margin: 0 10px;">|</span>
-                <a href="admin_login.php">Admin Login</a>
+                <a href="/register">Register</a>
+                <span>|</span>
+                <a href="/admin/login">Admin Login</a>
             </div>
         </div>
     </div>
-</body>
-</html>
+</div>
+
+<?php
+$content = ob_get_clean();
+// Don't use layout for login page as it has its own full-screen design
+echo $content;
+?>
