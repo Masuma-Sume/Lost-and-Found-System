@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Reply Test Form</title>
+    <style>
+        body { 
+            font-family: Arial, sans-serif; 
+            max-width: 800px; 
+            margin: 0 auto; 
+            padding: 20px; 
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            color: #333;
+        }
+        input, select, textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            font-size: 16px;
+        }
+        button {
+            background: #009688;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #00796B;
+        }
+        .result {
+            margin-top: 20px;
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 5px;
+            border-left: 4px solid #009688;
+        }
+        .suggestion {
+            background: #e3f2fd;
+            padding: 10px;
+            margin: 5px 0;
+            border-radius: 5px;
+            border-left: 3px solid #2196F3;
+        }
+        .error {
+            background: #ffebee;
+            color: #c62828;
+            border-left-color: #f44336;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🤖 AI Reply Test Form</h1>
+        <p>Test the AI-powered message suggestions for the Lost & Found system.</p>
+        
+        <form id="aiTestForm">
+            <div class="form-group">
+                <label for="item_id">Item ID:</label>
+                <input type="number" id="item_id" name="item_id" value="1" required>
+                <small>Enter an item ID from your database (1, 2, 3, etc.)</small>
+            </div>
+            
+            <div class="form-group">
+                <label for="role">Your Role:</label>
+                <select id="role" name="role" required>
+                    <option value="finder">Finder (I found an item)</option>
+                    <option value="owner">Owner (I lost an item)</option>
+                    <option value="claimant">Claimant (I want to claim an item)</option>
+                </select>
+            </div>
+            
+            <div class="form-group">
+                <label for="draft">Draft Message (Optional):</label>
+                <textarea id="draft" name="draft" rows="3" placeholder="Enter your draft message here..."></textarea>
+                <small>Leave empty to get general suggestions</small>
+            </div>
+            
+            <button type="submit">Get AI Suggestions</button>
+            <button type="button" onclick="clearResults()">Clear Results</button>
+        </form>
+        
+        <div id="results"></div>
+    </div>
+
+    <script>
+        document.getElementById('aiTestForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const formData = new FormData(this);
+            const resultsDiv = document.getElementById('results');
+            
+            resultsDiv.innerHTML = '<div class="result">Loading AI suggestions...</div>';
+            
+            try {
+                const response = await fetch('ai_reply.php', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const data = await response.json();
+                
+                if (data.suggestions && data.suggestions.length > 0) {
+                    let html = '<div class="result"><h3>🤖 AI Suggestions:</h3>';
+                    data.suggestions.forEach((suggestion, index) => {
+                        html += `<div class="suggestion">
+                            <strong>Suggestion ${index + 1}:</strong><br>
+                            ${suggestion}
+                        </div>`;
+                    });
+                    html += '</div>';
+                    resultsDiv.innerHTML = html;
+                } else {
+                    resultsDiv.innerHTML = '<div class="result error">No suggestions returned. This might be due to:<br>• No OpenAI API key set<br>• Rate limiting (wait 3 seconds)<br>• No items in database<br>• Invalid item ID</div>';
+                }
+            } catch (error) {
+                resultsDiv.innerHTML = `<div class="result error">Error: ${error.message}</div>`;
+            }
+        });
+        
+        function clearResults() {
+            document.getElementById('results').innerHTML = '';
+        }
+        
+        // Add some sample data for testing
+        document.addEventListener('DOMContentLoaded', function() {
+            const sampleDrafts = {
+                'finder': 'Hello! I found an item that might be yours. Can you describe it to verify?',
+                'owner': 'Hi, I think this item might be mine. I can provide details to confirm.',
+                'claimant': 'Hello, I believe I can identify this item. When can we meet to verify?'
+            };
+            
+            document.getElementById('role').addEventListener('change', function() {
+                const role = this.value;
+                if (sampleDrafts[role]) {
+                    document.getElementById('draft').value = sampleDrafts[role];
+                }
+            });
+        });
+    </script>
+</body>
+</html>
